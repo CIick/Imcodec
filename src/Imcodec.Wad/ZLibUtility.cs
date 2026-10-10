@@ -18,7 +18,7 @@ modification, are permitted provided that the following conditions are met:
    this software without specific prior written permission.
 */
 
-using Ionic.Zlib;
+using System.IO.Compression;
 
 namespace Imcodec.Wad;
 
@@ -27,23 +27,18 @@ public static class ZLibUtility {
     /// <summary>
     /// Decompresses a span of compressed data using the Zlib Inflate algorithm.
     /// </summary>
-    /// <param name="compressedData">The compressed data as a ReadOnlySpan.</param>
+    /// <param name="compressedData">The compressed data.</param>
     /// <param name="expectedSize">The expected size of the decompressed data.</param>
     /// <returns>The decompressed data as a Memory.</returns>
+    /// <exception cref="InvalidDataException">The stream did not inflate to exactly <paramref name="expectedSize"/> bytes.</exception>
     public static Memory<byte> Inflate(Memory<byte> compressedData, int expectedSize) {
-        // Create the decompression stream.
-        var compressedStream = new MemoryStream(compressedData.ToArray());
-        using var zLibStream = new ZlibStream(compressedStream, CompressionMode.Decompress);
+        using var compressedStream = new MemoryStream(compressedData.ToArray(), writable: false);
+        using var zLibStream = new ZLibStream(compressedStream, CompressionMode.Decompress);
 
         var buffer = new byte[expectedSize];
-        var outputStream = new MemoryStream();
-        int bytesRead;
-        while ((bytesRead = zLibStream.Read(buffer, 0, buffer.Length)) > 0) {
-            outputStream.Write(buffer, 0, bytesRead);
-        }
-
-        if (buffer.Length != expectedSize) {
-            throw new InvalidOperationException("Decompressed data size does not match the expected size.");
+        var total = zLibStream.ReadAtLeast(buffer, expectedSize, throwOnEndOfStream: false);
+        if (total != expectedSize || zLibStream.ReadByte() != -1) {
+            throw new InvalidDataException("Decompressed data size does not match the expected size.");
         }
 
         return new Memory<byte>(buffer);
@@ -52,24 +47,18 @@ public static class ZLibUtility {
     /// <summary>
     /// Decompresses a span of compressed data using the Zlib Inflate algorithm asynchronously.
     /// </summary>
-    /// <param name="compressedData">The compressed data as a ReadOnlySpan.</param>
+    /// <param name="compressedData">The compressed data.</param>
     /// <param name="expectedSize">The expected size of the decompressed data.</param>
     /// <returns>The decompressed data as a Memory.</returns>
-    /// <remarks>This method is asynchronous and should be used when decompressing large amounts of data.</remarks>
+    /// <exception cref="InvalidDataException">The stream did not inflate to exactly <paramref name="expectedSize"/> bytes.</exception>
     public static async Task<Memory<byte>> InflateAsync(Memory<byte> compressedData, int expectedSize) {
-        // Create the decompression stream.
-        var compressedStream = new MemoryStream(compressedData.ToArray());
-        using var zLibStream = new ZlibStream(compressedStream, CompressionMode.Decompress);
+        using var compressedStream = new MemoryStream(compressedData.ToArray(), writable: false);
+        await using var zLibStream = new ZLibStream(compressedStream, CompressionMode.Decompress);
 
         var buffer = new byte[expectedSize];
-        var outputStream = new MemoryStream();
-        int bytesRead;
-        while ((bytesRead = await zLibStream.ReadAsync(buffer, 0, buffer.Length)) > 0) {
-            await outputStream.WriteAsync(buffer, 0, bytesRead);
-        }
-
-        if (bytesRead != expectedSize) {
-            throw new InvalidOperationException("Decompressed data size does not match the expected size.");
+        var total = await zLibStream.ReadAtLeastAsync(buffer, expectedSize, throwOnEndOfStream: false);
+        if (total != expectedSize || await zLibStream.ReadAsync(new byte[1]) != 0) {
+            throw new InvalidDataException("Decompressed data size does not match the expected size.");
         }
 
         return new Memory<byte>(buffer);
@@ -78,16 +67,13 @@ public static class ZLibUtility {
     /// <summary>
     /// Compresses a span of data using the Zlib Deflate algorithm.
     /// </summary>
-    /// <param name="data">The data to compress as a ReadOnlySpan.</param>
+    /// <param name="data">The data to compress.</param>
     /// <returns>The compressed data as a Memory.</returns>
     public static Memory<byte> Deflate(Memory<byte> data) {
         var outputStream = new MemoryStream();
-        using var zLibStream = new ZlibStream(outputStream, CompressionMode.Compress, CompressionLevel.Default, true);
-
-        var mutableStream = new MemoryStream(data.ToArray());
-        mutableStream.CopyTo(zLibStream);
-
-        zLibStream.Close();
+        using (var zLibStream = new ZLibStream(outputStream, CompressionLevel.Optimal, leaveOpen: true)) {
+            zLibStream.Write(data.Span);
+        }
 
         return new Memory<byte>(outputStream.ToArray());
     }
@@ -95,16 +81,13 @@ public static class ZLibUtility {
     /// <summary>
     /// Compresses a span of data using the Zlib Deflate algorithm asynchronously.
     /// </summary>
-    /// <param name="data">The data to compress as a ReadOnlySpan.</param>
+    /// <param name="data">The data to compress.</param>
     /// <returns>The compressed data as a Memory.</returns>
     public static async Task<Memory<byte>> DeflateAsync(Memory<byte> data) {
         var outputStream = new MemoryStream();
-        using var zLibStream = new ZlibStream(outputStream, CompressionMode.Compress, CompressionLevel.Default, true);
-
-        var mutableStream = new MemoryStream(data.ToArray());
-        await mutableStream.CopyToAsync(zLibStream);
-
-        zLibStream.Close();
+        await using (var zLibStream = new ZLibStream(outputStream, CompressionLevel.Optimal, leaveOpen: true)) {
+            await zLibStream.WriteAsync(data);
+        }
 
         return new Memory<byte>(outputStream.ToArray());
     }

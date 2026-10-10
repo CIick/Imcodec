@@ -13,7 +13,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Ionic.Zlib.Core" Version="1.0.0" />
     </ItemGroup>
 
     <ItemGroup>

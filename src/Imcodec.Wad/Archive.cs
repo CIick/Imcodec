@@ -120,47 +120,63 @@ public sealed class Archive {
 
     public MemoryStream GetData() {
         var data = new MemoryStream((int) _archiveStream.Length);
-        _archiveStream.Seek(0, SeekOrigin.Begin);
-        _archiveStream.CopyTo(data);
+        lock (_streamLock) {
+            _archiveStream.Seek(0, SeekOrigin.Begin);
+            _archiveStream.CopyTo(data);
+        }
         data.Seek(0, SeekOrigin.Begin);
 
         return data;
     }
 
     private Memory<byte> ReadFileData(FileEntry fileEntry) {
-        Memory<byte> fileData;
-        lock (_streamLock) {
-            _ = _archiveStream.Seek(fileEntry.Offset, SeekOrigin.Begin);
-            var readLen = fileEntry.IsCompressed ? fileEntry.CompressedSize : fileEntry.UncompressedSize;
-            fileData = ReadFromStream(_archiveStream, readLen);
-        }
+        var readLen = fileEntry.IsCompressed ? fileEntry.CompressedSize : fileEntry.UncompressedSize;
+        var fileData = ReadRaw(fileEntry.Offset, readLen);
 
-        return fileEntry.IsCompressed 
-            ? ZLibUtility.Inflate(fileData, (int) fileEntry.UncompressedSize) 
+        return fileEntry.IsCompressed
+            ? ZLibUtility.Inflate(fileData, (int) fileEntry.UncompressedSize)
             : fileData;
     }
 
     private async Task<Memory<byte>> ReadFileDataAsync(FileEntry fileEntry) {
-        byte[] buffer;
+        var readLen = fileEntry.IsCompressed ? fileEntry.CompressedSize : fileEntry.UncompressedSize;
+        var fileData = ReadRaw(fileEntry.Offset, readLen);
+
+        return fileEntry.IsCompressed
+            ? await ZLibUtility.InflateAsync(fileData, (int) fileEntry.UncompressedSize)
+            : fileData;
+    }
+
+    /// <summary>
+    /// Reads <paramref name="size"/> bytes at <paramref name="offset"/>. File-backed archives use
+    /// positional reads (<see cref="RandomAccess"/>), which are safe to call from many threads at
+    /// once; other streams are read under a lock because Seek + Read share the stream position.
+    /// </summary>
+    private byte[] ReadRaw(long offset, long size) {
+        var buffer = new byte[size];
+        if (_archiveStream is FileStream fileStream) {
+            var handle = fileStream.SafeFileHandle;
+            var read = 0;
+            while (read < buffer.Length) {
+                var n = RandomAccess.Read(handle, buffer.AsSpan(read), offset + read);
+                if (n == 0) {
+                    break;
+                }
+                read += n;
+            }
+            if (read != size) {
+                throw new EndOfStreamException($"{nameof(ReadRaw)} did not read proper size. GOT: {read} EXPECTED: {size}");
+            }
+
+            return buffer;
+        }
+
         lock (_streamLock) {
-            _ = _archiveStream.Seek(fileEntry.Offset, SeekOrigin.Begin);
-            var readLen = fileEntry.IsCompressed ? fileEntry.CompressedSize : fileEntry.UncompressedSize;
-            buffer = new byte[readLen];
+            _ = _archiveStream.Seek(offset, SeekOrigin.Begin);
             _archiveStream.ReadExactly(buffer);
         }
 
-        return fileEntry.IsCompressed 
-            ? await ZLibUtility.InflateAsync(buffer, (int) fileEntry.UncompressedSize) 
-            : (Memory<byte>) buffer;
-    }
-
-    private static Memory<byte> ReadFromStream(Stream stream, long size) {
-        var buffer = new byte[size];
-        var read = stream.Read(buffer, 0, (int) size);
-        
-        return read != size
-            ? throw new Exception($"{nameof(ReadFromStream)} did not read proper size. GOT: {read} EXPECTED: {size}")
-            : (Memory<byte>) buffer;
+        return buffer;
     }
 
 }

@@ -260,7 +260,10 @@ internal static class PropertyClassSerializationGenerator {
             sb.AppendLine($"{indent}\t\tvar preloadResult = serializer.PreloadObject(reader, out var item_{property.Name});");
             sb.AppendLine($"{indent}\t\tif (preloadResult == PreloadResult.Success) {{");
             sb.AppendLine($"{indent}\t\t\titem_{property.Name}.Decode(reader, serializer);");
-            sb.AppendLine($"{indent}\t\t\t{property.Name}.Add(({elementType}) item_{property.Name});");
+            // Game data occasionally stores an object of an unrelated class in a typed list (e.g. a
+            // ReqHasExpansion inside ResultList.m_results). Keep the slot as null instead of throwing
+            // InvalidCastException, which would fail the whole file.
+            sb.AppendLine($"{indent}\t\t\t{property.Name}.Add(item_{property.Name} as {elementType.TrimEnd('?')});");
             sb.AppendLine($"{indent}\t\t}}");
             sb.AppendLine($"{indent}\t\telse if (preloadResult == PreloadResult.NullHash) {{");
             sb.AppendLine($"{indent}\t\t\t{property.Name}.Add(null);");
@@ -303,8 +306,9 @@ internal static class PropertyClassSerializationGenerator {
             sb.AppendLine($"{indent}// PropertyClass decoding");
             sb.AppendLine($"{indent}serializer.PreloadObject(reader, out var item_{property.Name});");
             sb.AppendLine($"{indent}if (item_{property.Name} != null) {{");
-            sb.AppendLine($"{indent}\t{property.Name} = ({property.CsharpType}) item_{property.Name};");
-            sb.AppendLine($"{indent}\t{property.Name}.Decode(reader, serializer);");
+            // Decode first, then assign only if the object has the declared type (see collections above).
+            sb.AppendLine($"{indent}\titem_{property.Name}.Decode(reader, serializer);");
+            sb.AppendLine($"{indent}\t{property.Name} = item_{property.Name} as {property.CsharpType.TrimEnd('?')};");
             sb.AppendLine($"{indent}}}");
         } else {
             sb.AppendLine($"{indent}{reader}");
