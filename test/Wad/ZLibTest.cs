@@ -52,4 +52,41 @@ public class ZLibTest {
         Assert.Equal(originalData, decompressedData.ToArray());
     }
 
+    [Fact]
+    public void Inflate_LargeData_ReturnsOriginalData() {
+        // Arrange: large enough that inflating takes several reads.
+        var originalData = new byte[1 << 20];
+        new Random(1234).NextBytes(originalData.AsSpan(0, originalData.Length / 2));
+        var compressedData = ZLibUtility.Deflate(originalData);
+
+        // Act
+        var decompressedData = ZLibUtility.Inflate(compressedData, originalData.Length);
+
+        // Assert
+        Assert.Equal(originalData, decompressedData.ToArray());
+    }
+
+    [Fact]
+    public async Task InflateAsync_ValidData_ReturnsOriginalData() {
+        // Arrange
+        var originalData = new byte[1 << 20];
+        new Random(5678).NextBytes(originalData.AsSpan(0, originalData.Length / 2));
+        var compressedData = await ZLibUtility.DeflateAsync(originalData);
+
+        // Act
+        var decompressedData = await ZLibUtility.InflateAsync(compressedData, originalData.Length);
+
+        // Assert
+        Assert.Equal(originalData, decompressedData.ToArray());
+    }
+
+    [Fact]
+    public void Inflate_WrongExpectedSize_Throws() {
+        byte[] originalData = [1, 2, 3, 4, 5];
+        var compressedData = ZLibUtility.Deflate(originalData);
+
+        Assert.Throws<InvalidDataException>(() => ZLibUtility.Inflate(compressedData, originalData.Length + 1));
+        Assert.Throws<InvalidDataException>(() => ZLibUtility.Inflate(compressedData, originalData.Length - 1));
+    }
+
 }

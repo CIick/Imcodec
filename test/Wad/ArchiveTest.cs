@@ -128,4 +128,62 @@ public class ArchiveTest {
         Assert.True(result.Span[..expectedData.Length].SequenceEqual(expectedData));
     }
 
+    [Fact]
+    public async Task OpenFileAsync_CompressedEntry_UsesCompressedSize() {
+        // Arrange: a compressed entry followed by trailing bytes, so reading the
+        // uncompressed size from the stream would over- or under-read.
+        var payload = new byte[4096];
+        var compressed = ZLibUtility.Deflate(payload).ToArray();
+        var data = compressed.Concat(new byte[] { 0xAA, 0xBB }).ToArray();
+        var fileEntry = new FileEntry {
+            Offset = 0, UncompressedSize = (uint) payload.Length,
+            CompressedSize = (uint) compressed.Length, IsCompressed = true
+        };
+        var files = new Dictionary<string, FileEntry> { { "file1.bin", fileEntry } };
+        using var stream = new MemoryStream(data);
+        var archive = new Archive(files, stream, 0);
+
+        // Act
+        var syncResult = archive.OpenFile("file1.bin");
+        var asyncResult = await archive.OpenFileAsync("file1.bin");
+
+        // Assert
+        Assert.Equal(payload, syncResult!.Value.ToArray());
+        Assert.Equal(payload, asyncResult!.Value.ToArray());
+    }
+
+    [Fact]
+    public void OpenFile_FileStream_IsSafeFromManyThreads() {
+        // Arrange: 64 compressed entries in a temp file.
+        var path = Path.GetTempFileName();
+        try {
+            var files = new Dictionary<string, FileEntry>();
+            var payloads = new List<byte[]>();
+            using (var fs = File.Create(path)) {
+                for (var i = 0; i < 64; i++) {
+                    var payload = Enumerable.Range(0, 2000 + i).Select(b => (byte) (b * (i + 1))).ToArray();
+                    var compressed = ZLibUtility.Deflate(payload).ToArray();
+                    files.Add($"f{i}", new FileEntry {
+                        Offset = (uint) fs.Position, UncompressedSize = (uint) payload.Length,
+                        CompressedSize = (uint) compressed.Length, IsCompressed = true
+                    });
+                    fs.Write(compressed);
+                    payloads.Add(payload);
+                }
+            }
+
+            using var stream = File.OpenRead(path);
+            var archive = new Archive(files, stream, 0);
+
+            // Act + Assert
+            Parallel.For(0, 64 * 20, n => {
+                var i = n % 64;
+                Assert.Equal(payloads[i], archive.OpenFile($"f{i}")!.Value.ToArray());
+            });
+        }
+        finally {
+            File.Delete(path);
+        }
+    }
+
 }
