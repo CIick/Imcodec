@@ -18,6 +18,7 @@ modification, are permitted provided that the following conditions are met:
    this software without specific prior written permission.
 */
 
+using Imcodec.ObjectProperty.CodeGen.Definitions;
 using Imcodec.ObjectProperty.CodeGen.JSON;
 
 namespace Imcodec.Test.CodeGen;
@@ -43,6 +44,21 @@ public class CodeGenTest {
         var classDefinition = classDefinitions[23];
         Assert.Equal("PetSnackBehaviorTemplate", classDefinition.Name);
         Assert.Equal((double) 1956226406, classDefinition.Hash);
+    }
+
+    [Fact]
+    public void PlainPropertyBesideItsFullTwinKeepsItsOwnNameTest() {
+        const string json = """
+        {"version": 2, "classes": {"1": {"name": "class Info", "bases": ["PropertyClass"], "hash": 1, "properties": {
+          "m_templateID.m_full": {"type": "unsigned __int64", "id": 0, "offset": 72, "flags": 7, "container": "Static", "dynamic": false, "singleton": false, "pointer": false, "hash": 11},
+          "m_templateID": {"type": "unsigned int", "id": 1, "offset": 296, "flags": 7, "container": "Static", "dynamic": false, "singleton": false, "pointer": false, "hash": 12}
+        }}}}
+        """;
+
+        var definition = Assert.IsType<PropertyClassDefinition>(Assert.Single(new JsonToCsharpCompiler().Compile(json)));
+
+        Assert.Equal(["m_templateID", "m_templateID_plain"], definition.AllProperties.Select(p => p.Name));
+        Assert.Equal(["GID", "uint"], definition.AllProperties.Select(p => p.CsharpType));
     }
 
     private static string? GetJsonDump() {

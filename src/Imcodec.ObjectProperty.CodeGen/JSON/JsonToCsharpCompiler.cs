@@ -44,6 +44,8 @@ internal class ClassNameCandidate {
 
 internal class JsonToCsharpCompiler : ExternToCsharpCompiler {
 
+    private const string FULL_SUFFIX = ".m_full";
+
     private readonly List<EnumDefinition> _enumDefinitions = [];
 
     internal override Definition[] Compile(string externCode) {
@@ -174,6 +176,13 @@ internal class JsonToCsharpCompiler : ExternToCsharpCompiler {
                 var abstractType = propertyDefinition.CsharpType!.Replace("List<", "").Replace(">", "");
                 var enumDefinition = new EnumDefinition(abstractType, propertyDefinition.EnumOptions);
                 _enumDefinitions.Add(enumDefinition);
+            }
+
+            // "m_x.m_full" sanitizes to "m_x". A class that also has its own "m_x" would then hold two
+            // members of one name (SandboxGameObjectInfo.m_templateID, r816570). The plain one is renamed;
+            // properties are matched by hash, so the name never affects decoding.
+            if (dumpedClass.Properties.ContainsKey(dumpedProperty.Key + FULL_SUFFIX)) {
+                propertyDefinition.Name += "_plain";
             }
 
             classDefinition.AllProperties.Add(propertyDefinition);
