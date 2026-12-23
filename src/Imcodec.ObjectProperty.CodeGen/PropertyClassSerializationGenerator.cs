@@ -177,46 +177,46 @@ internal static class PropertyClassSerializationGenerator {
     }
 
     private static void AppendPropertyEncoding(StringBuilder sb, PropertyDefinition property, string indent) {
-        if (property.IsEnum) {
-            AppendEnumEncoding(sb, property, indent);
-        } else if (property.IsVector) {
+        if (property.IsVector) {
             AppendVectorEncoding(sb, property, indent);
+        } else if (property.IsEnum) {
+            AppendEnumEncoding(sb, property.Name!, indent);
         } else {
             AppendRegularPropertyEncoding(sb, property, indent);
         }
     }
 
     private static void AppendPropertyDecoding(StringBuilder sb, PropertyDefinition property, string indent) {
-        if (property.IsEnum) {
-            AppendEnumDecoding(sb, property, indent);
-        } else if (property.IsVector) {
+        if (property.IsVector) {
             AppendVectorDecoding(sb, property, indent);
+        } else if (property.IsEnum) {
+            AppendEnumDecoding(sb, property.CsharpType, property.Name!, indent);
         } else {
             AppendRegularPropertyDecoding(sb, property, indent);
         }
     }
 
-    private static void AppendEnumEncoding(StringBuilder sb, PropertyDefinition property, string indent) {
+    private static void AppendEnumEncoding(StringBuilder sb, string value, string indent) {
         sb.AppendLine($"{indent}// Enum encoding");
         sb.AppendLine($"{indent}if (serializer.SerializerFlags.HasFlag(SerializerFlags.StringEnums)) {{");
-        sb.AppendLine($"{indent}\twriter.WriteString({property.Name}.ToString());");
+        sb.AppendLine($"{indent}\twriter.WriteString({value}.ToString());");
         sb.AppendLine($"{indent}}} else {{");
-        sb.AppendLine($"{indent}\twriter.WriteUInt32((uint)(int){property.Name});");
+        sb.AppendLine($"{indent}\twriter.WriteUInt32((uint)(int){value});");
         sb.AppendLine($"{indent}}}");
     }
 
-    private static void AppendEnumDecoding(StringBuilder sb, PropertyDefinition property, string indent) {
+    private static void AppendEnumDecoding(StringBuilder sb, string enumType, string target, string indent) {
         sb.AppendLine($"{indent}// Enum decoding");
         sb.AppendLine($"{indent}if (serializer.SerializerFlags.HasFlag(SerializerFlags.StringEnums)) {{");
         sb.AppendLine($"{indent}\tvar rawEnumString = reader.ReadString();");
         sb.AppendLine($"{indent}\tvar enumString = SanitizeStringEnum(rawEnumString);");
-        sb.AppendLine($"{indent}\tif (Enum.IsDefined(typeof({property.CsharpType}), enumString)) {{");
-        sb.AppendLine($"{indent}\t\t{property.Name} = ({property.CsharpType})Enum.Parse(typeof({property.CsharpType}), enumString, true);");
+        sb.AppendLine($"{indent}\tif (Enum.IsDefined(typeof({enumType}), enumString)) {{");
+        sb.AppendLine($"{indent}\t\t{target} = ({enumType})Enum.Parse(typeof({enumType}), enumString, true);");
         sb.AppendLine($"{indent}\t}} else {{");
-        sb.AppendLine($"{indent}\t\t{property.Name} = default({property.CsharpType});");
+        sb.AppendLine($"{indent}\t\t{target} = default({enumType});");
         sb.AppendLine($"{indent}\t}}");
         sb.AppendLine($"{indent}}} else {{");
-        sb.AppendLine($"{indent}\t{property.Name} = ({property.CsharpType})Enum.ToObject(typeof({property.CsharpType}), reader.ReadUInt32());");
+        sb.AppendLine($"{indent}\t{target} = ({enumType})Enum.ToObject(typeof({enumType}), reader.ReadUInt32());");
         sb.AppendLine($"{indent}}}");
     }
 
@@ -230,7 +230,9 @@ internal static class PropertyClassSerializationGenerator {
         sb.AppendLine($"{indent}\tforeach (var item in {property.Name}) {{");
 
         var writer = GetWriterMethodForType(elementType, "item");
-        if (string.IsNullOrEmpty(writer)) {
+        if (property.IsEnum) {
+            AppendEnumEncoding(sb, "item", $"{indent}\t\t");
+        } else if (string.IsNullOrEmpty(writer)) {
             // A writer was not found. Assume the element is a PropertyClass.
             sb.AppendLine($"{indent}\t\tserializer.PreWriteObject(writer, item!);");
             sb.AppendLine($"{indent}\t\tif (item != null) {{");
@@ -255,7 +257,11 @@ internal static class PropertyClassSerializationGenerator {
         sb.AppendLine($"{indent}\tfor (int i = 0; i < len_{property.Name}; i++) {{");
 
         var reader = GetReaderMethodForType(elementType, $"var item_{property.Name}");
-        if (string.IsNullOrEmpty(reader)) {
+        if (property.IsEnum) {
+            sb.AppendLine($"{indent}\t\t{elementType} item_{property.Name};");
+            AppendEnumDecoding(sb, elementType, $"item_{property.Name}", $"{indent}\t\t");
+            sb.AppendLine($"{indent}\t\t{property.Name}.Add(item_{property.Name});");
+        } else if (string.IsNullOrEmpty(reader)) {
             // A reader was not found. Assume the element is a PropertyClass.
             sb.AppendLine($"{indent}\t\tvar preloadResult = serializer.PreloadObject(reader, out var item_{property.Name});");
             sb.AppendLine($"{indent}\t\tif (preloadResult == PreloadResult.Success) {{");

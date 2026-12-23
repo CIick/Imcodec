@@ -46,7 +46,7 @@ internal class PropertyDefinition : Definition {
         IsEnum = cppType.StartsWith("enum");
         if (IsEnum) {
             EnumOptions = CleanupEnumOptions(enumOptions);
-            CsharpType = NameSanitizer.GetCsharpType(cppType, false);
+            CsharpType = NameSanitizer.GetCsharpType(cppType, IsVector);
         }
         else {
             CsharpType = NameSanitizer.GetCsharpType(cppType, IsVector);

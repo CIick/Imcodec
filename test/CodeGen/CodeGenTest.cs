@@ -18,6 +18,7 @@ modification, are permitted provided that the following conditions are met:
    this software without specific prior written permission.
 */
 
+using Imcodec.ObjectProperty.CodeGen;
 using Imcodec.ObjectProperty.CodeGen.Definitions;
 using Imcodec.ObjectProperty.CodeGen.JSON;
 
@@ -59,6 +60,30 @@ public class CodeGenTest {
 
         Assert.Equal(["m_templateID", "m_templateID_plain"], definition.AllProperties.Select(p => p.Name));
         Assert.Equal(["GID", "uint"], definition.AllProperties.Select(p => p.CsharpType));
+    }
+
+    [Fact]
+    public void ListOfEnumIsReadAndWrittenAsAListTest() {
+        const string json = """
+        {"version": 2, "classes": {"1": {"name": "class Info", "bases": ["PropertyClass"], "hash": 1, "properties": {
+          "m_kinds": {"type": "enum Info::Kind", "id": 0, "offset": 72, "flags": 2097159, "container": "List", "dynamic": true, "singleton": false, "pointer": false, "hash": 11, "enum_options": {"K_A": 0, "K_B": 28}},
+          "m_kind": {"type": "enum Info::Kind", "id": 1, "offset": 88, "flags": 2097159, "container": "Static", "dynamic": false, "singleton": false, "pointer": false, "hash": 12, "enum_options": {"K_A": 0, "K_B": 28}}
+        }}}}
+        """;
+
+        var definitions = new JsonToCsharpCompiler().Compile(json);
+        var definition = Assert.Single(definitions.OfType<PropertyClassDefinition>());
+        var kind = definition.AllProperties[1].CsharpType;
+
+        Assert.Equal($"List<{kind}>", definition.AllProperties[0].CsharpType);
+        Assert.All(definitions.OfType<EnumDefinition>(), e => Assert.Equal(kind, e.Name));
+
+        definition.ExclusiveProperties = [definition.AllProperties[0]];
+        var code = PropertyClassSerializationGenerator.GenerateSerializationMethods(definition);
+        Assert.Contains("ReadVectorSize(reader, serializer)", code);
+        Assert.Contains("m_kinds.Add(item_m_kinds);", code);
+        Assert.Contains("WriteVectorSize(writer, m_kinds.Count, serializer)", code);
+        Assert.Contains("writer.WriteUInt32((uint)(int)item);", code);
     }
 
     private static string? GetJsonDump() {
